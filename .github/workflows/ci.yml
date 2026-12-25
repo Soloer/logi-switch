@@ -1,0 +1,80 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-macos:
+    name: Build macOS (Universal Swift)
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Verify shell script syntax
+        run: |
+          bash -n macos/build.sh
+          bash -n macos/install.command
+          bash -n macos/uninstall.command
+
+      - name: Build Universal Binary (arm64 + x86_64) & AppIcon.icns
+        run: bash macos/build.sh --universal
+
+      - name: Verify architectures, icon, and code signature
+        run: |
+          lipo -info macos/LogiSwitch.app/Contents/MacOS/LogiSwitch | grep -q "arm64"
+          lipo -info macos/LogiSwitch.app/Contents/MacOS/LogiSwitch | grep -q "x86_64"
+          test -f macos/LogiSwitch.app/Contents/Resources/AppIcon.icns
+          codesign --verify --deep --strict macos/LogiSwitch.app
+
+  build-windows:
+    name: Build Windows (Built-in C# 5.0 csc.exe)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Compile with built-in .NET Framework 4.x csc.exe
+        shell: pwsh
+        run: |
+          $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+          if (-not (Test-Path $csc)) { throw "csc.exe not found at $csc" }
+          $sources = Get-ChildItem -Path "windows\src\*.cs" | Sort-Object Name | ForEach-Object { $_.FullName }
+          Write-Host "Compiling $($sources.Count) C# 5.0 files with $csc ..."
+          & $csc /nologo /optimize+ /target:winexe /codepage:65001 `
+            /win32icon:"assets\icon.ico" `
+            /r:System.Windows.Forms.dll `
+            /r:System.Drawing.dll `
+            /r:System.Web.Extensions.dll `
+            /out:"LogiSwitch.exe" `
+            @sources
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $exe = Get-Item "LogiSwitch.exe"
+          Write-Host "Built $($exe.Name) ($($exe.Length) bytes)"
+
+      - name: Verify batch scripts use CRLF and reference all C# sources
+        shell: pwsh
+        run: |
+          $csNames = Get-ChildItem -Path "windows\src\*.cs" | ForEach-Object { $_.Name }
+          $installTxt = Get-Content -Raw "windows\install.bat"
+          foreach ($n in $csNames) {
+            if ($installTxt -notmatch [regex]::Escape($n)) {
+              throw "windows\install.bat is missing $n"
+            }
+          }
+          foreach ($bat in @("windows\install.bat", "windows\uninstall.bat")) {
+            $bytes = [System.IO.File]::ReadAllBytes($bat)
+            $str = [System.Text.Encoding]::ASCII.GetString($bytes)
+            $stripped = $str -replace "`r`n", ""
+            if ($stripped.Contains("`n")) {
+              throw "$bat contains bare LF instead of CRLF"
+            }
+          }
+          Write-Host "Batch checks passed."

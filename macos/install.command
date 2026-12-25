@@ -24,6 +24,7 @@ pkill -x LogiSwitch 2>/dev/null || true
 echo "[2/4] Installing to $DST_APP..."
 rm -rf "$DST_APP"
 cp -R "$SRC_APP" "$DST_APP"
+xattr -dr com.apple.quarantine "$DST_APP" 2>/dev/null || true
 
 echo "[3/4] Preparing config and LaunchAgent..."
 mkdir -p "$CFG_DIR" "$AGENT_DIR"

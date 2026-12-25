@@ -14,12 +14,20 @@ if not exist "%CSC%" (
     exit /b 1
 )
 
+set "ICON_FILE="
+if exist "%SRC_DIR%icon.ico" set "ICON_FILE=%SRC_DIR%icon.ico"
+if not defined ICON_FILE if exist "%SRC_DIR%..\assets\icon.ico" set "ICON_FILE=%SRC_DIR%..\assets\icon.ico"
+
 echo [1/4] Stopping existing LogiSwitch process (if running)...
 taskkill /F /IM LogiSwitch.exe >nul 2>nul
 
 echo [2/4] Compiling native LogiSwitch.exe from C# sources (zero dependencies)...
 if not exist "%INSTALL_DIR%" mkdir "%INSTALL_DIR%"
-"%CSC%" /nologo /optimize+ /target:winexe /codepage:65001 /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /out:"%OUT_EXE%" "%SRC_DIR%src\AppLog.cs" "%SRC_DIR%src\Native.cs" "%SRC_DIR%src\HidPP.cs" "%SRC_DIR%src\InterruptWatcher.cs" "%SRC_DIR%src\Config.cs" "%SRC_DIR%src\TrayApp.cs" "%SRC_DIR%src\Program.cs"
+if defined ICON_FILE (
+    "%CSC%" /nologo /optimize+ /target:winexe /codepage:65001 /win32icon:"%ICON_FILE%" /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /out:"%OUT_EXE%" "%SRC_DIR%src\AppLog.cs" "%SRC_DIR%src\Native.cs" "%SRC_DIR%src\HidPP.cs" "%SRC_DIR%src\InterruptWatcher.cs" "%SRC_DIR%src\Config.cs" "%SRC_DIR%src\TrayApp.cs" "%SRC_DIR%src\Program.cs"
+) else (
+    "%CSC%" /nologo /optimize+ /target:winexe /codepage:65001 /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /out:"%OUT_EXE%" "%SRC_DIR%src\AppLog.cs" "%SRC_DIR%src\Native.cs" "%SRC_DIR%src\HidPP.cs" "%SRC_DIR%src\InterruptWatcher.cs" "%SRC_DIR%src\Config.cs" "%SRC_DIR%src\TrayApp.cs" "%SRC_DIR%src\Program.cs"
+)
 if errorlevel 1 (
     echo [ERROR] Compilation failed. See errors above.
     pause

@@ -1,10 +1,24 @@
-# LogiSwitch
+<p align="center">
+  <img src="assets/icon.png" alt="LogiSwitch Icon" width="96" height="96" />
+</p>
 
-**Native, zero-dependency, event-driven Logitech Easy-Switch synchronizer for macOS and Windows.**
+<h1 align="center">LogiSwitch</h1>
+
+<p align="center">
+  <strong>Native, zero-dependency, event-driven Logitech Easy-Switch synchronizer for macOS and Windows.</strong>
+</p>
+
+<p align="center">
+  <a href="https://github.com/Soloer/logi-switch/actions/workflows/ci.yml"><img src="https://github.com/Soloer/logi-switch/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+  <a href="https://github.com/Soloer/logi-switch/releases/latest"><img src="https://img.shields.io/github/v/release/Soloer/logi-switch?color=38bdf8" alt="Release" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-2dd4bf.svg" alt="MIT License" /></a>
+</p>
+
+<p align="center">
+  English | <a href="README_ZH.md">简体中文</a>
+</p>
 
 Switch your Logitech MX mouse and keyboard together across machines with **a single global hotkey** or **by pressing the physical Easy-Switch channel button (`1` / `2` / `3`) on your keyboard** — completely offline, across separate networks, corporate VPNs, VLANs, or air-gapped hosts, with **0.00% idle CPU** and **zero polling timers**.
-
-English | [简体中文](README_ZH.md)
 
 ---
 
@@ -201,12 +215,18 @@ Because `install.bat` compiles `LogiSwitch.exe` locally from plain C# source fil
 
 ```text
 logi-switch/
+├── .github/workflows/
+│   ├── ci.yml                       # macOS Universal + Windows csc.exe CI
+│   └── release.yml                  # Automated GitHub Releases on v* tags
+├── assets/
+│   ├── icon.png                     # 1024x1024 master app icon
+│   └── icon.ico                     # Multi-resolution Windows icon (DIB + PNG)
 ├── macos/
 │   ├── Sources/
 │   │   ├── HIDPP.swift              # IOKit HID++ 2.0 client & KernelHIDWatcher
 │   │   ├── ConfigAndHotkeys.swift   # JSON config & Carbon global hotkeys
-│   │   └── main.swift               # Menu-bar app, sleep guards & LaunchAgent helper
-│   ├── build.sh                     # Compiles & ad-hoc signs LogiSwitch.app
+│   │   └── main.swift               # Menu-bar app, template icon & sleep guards
+│   ├── build.sh                     # Compiles native/universal .app & AppIcon.icns
 │   ├── install.command              # One-step build, install & LaunchAgent setup
 │   ├── uninstall.command            # Clean uninstaller
 │   └── config.example.json

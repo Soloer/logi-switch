@@ -311,31 +311,74 @@ namespace LogiSwitch
 
         private static Icon CreateTrayIcon()
         {
+            try
+            {
+                Icon exeIcon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+                if (exeIcon != null) return exeIcon;
+            }
+            catch
+            {
+            }
+
             using (Bitmap bmp = new Bitmap(32, 32))
             using (Graphics g = Graphics.FromImage(bmp))
             {
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 g.Clear(Color.Transparent);
-                using (SolidBrush bg = new SolidBrush(Color.FromArgb(255, 28, 32, 42)))
+                using (GraphicsPath bgPath = CreateRoundedRect(new Rectangle(1, 1, 30, 30), 7))
+                using (LinearGradientBrush bg = new LinearGradientBrush(
+                    new Point(1, 1), new Point(31, 31),
+                    Color.FromArgb(255, 28, 43, 76),
+                    Color.FromArgb(255, 10, 16, 32)))
                 {
-                    g.FillEllipse(bg, 1, 1, 30, 30);
+                    g.FillPath(bg, bgPath);
+                    using (Pen rim = new Pen(Color.FromArgb(45, 255, 255, 255), 1.0f))
+                    {
+                        g.DrawPath(rim, bgPath);
+                    }
                 }
-                using (Pen pen = new Pen(Color.FromArgb(255, 96, 205, 255), 2.4f))
+                using (Pen topPen = new Pen(Color.FromArgb(255, 56, 189, 248), 2.3f))
                 {
-                    pen.StartCap = LineCap.Round;
-                    pen.EndCap = LineCap.Round;
-                    g.DrawLine(pen, 8, 12, 23, 12);
-                    g.DrawLine(pen, 19, 8, 23, 12);
-                    g.DrawLine(pen, 19, 16, 23, 12);
-                    g.DrawLine(pen, 24, 21, 9, 21);
-                    g.DrawLine(pen, 13, 17, 9, 21);
-                    g.DrawLine(pen, 13, 25, 9, 21);
+                    topPen.StartCap = LineCap.Round;
+                    topPen.EndCap = LineCap.Round;
+                    topPen.LineJoin = LineJoin.Round;
+                    g.DrawLine(topPen, 7, 11, 24, 11);
+                    g.DrawLine(topPen, 20, 7, 24, 11);
+                    g.DrawLine(topPen, 20, 15, 24, 11);
+                }
+                using (Pen botPen = new Pen(Color.FromArgb(255, 45, 212, 191), 2.3f))
+                {
+                    botPen.StartCap = LineCap.Round;
+                    botPen.EndCap = LineCap.Round;
+                    botPen.LineJoin = LineJoin.Round;
+                    g.DrawLine(botPen, 25, 19, 8, 19);
+                    g.DrawLine(botPen, 12, 15, 8, 19);
+                    g.DrawLine(botPen, 12, 23, 8, 19);
+                }
+                using (SolidBrush dimDot = new SolidBrush(Color.FromArgb(80, 255, 255, 255)))
+                using (SolidBrush litDot = new SolidBrush(Color.FromArgb(245, 240, 250, 255)))
+                {
+                    g.FillEllipse(dimDot, 10, 25, 2.5f, 2.5f);
+                    g.FillEllipse(litDot, 14.8f, 25, 2.6f, 2.6f);
+                    g.FillEllipse(dimDot, 19.6f, 25, 2.5f, 2.5f);
                 }
                 IntPtr hIcon = bmp.GetHicon();
                 Icon icon = (Icon)Icon.FromHandle(hIcon).Clone();
                 Native.DestroyIcon(hIcon);
                 return icon;
             }
+        }
+
+        private static GraphicsPath CreateRoundedRect(Rectangle bounds, int radius)
+        {
+            int d = radius * 2;
+            GraphicsPath path = new GraphicsPath();
+            path.AddArc(bounds.X, bounds.Y, d, d, 180, 90);
+            path.AddArc(bounds.Right - d, bounds.Y, d, d, 270, 90);
+            path.AddArc(bounds.Right - d, bounds.Bottom - d, d, d, 0, 90);
+            path.AddArc(bounds.X, bounds.Bottom - d, d, d, 90, 90);
+            path.CloseFigure();
+            return path;
         }
 
         private void OnHotkeyTriggered(string expr, Dictionary<string, int> targets)

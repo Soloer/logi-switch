@@ -1,0 +1,123 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build-macos:
+    name: Package macOS Universal Binary
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build Universal Binary (arm64 + x86_64)
+        run: |
+          bash macos/build.sh --universal
+          codesign --verify --deep --strict macos/LogiSwitch.app
+
+      - name: Stage macOS release archive
+        run: |
+          mkdir -p dist/LogiSwitch-macos
+          cp -R macos/LogiSwitch.app dist/LogiSwitch-macos/
+          cp macos/install.command macos/uninstall.command macos/config.example.json dist/LogiSwitch-macos/
+          cp README.md README_ZH.md LICENSE dist/LogiSwitch-macos/
+          chmod +x dist/LogiSwitch-macos/install.command dist/LogiSwitch-macos/uninstall.command
+          ditto -c -k --sequesterRsrc --keepParent dist/LogiSwitch-macos LogiSwitch-macos-universal.zip
+          ls -lh LogiSwitch-macos-universal.zip
+
+      - name: Upload macOS artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-release
+          path: LogiSwitch-macos-universal.zip
+
+  build-windows:
+    name: Package Windows Binary & Source Installer
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Compile LogiSwitch.exe with built-in csc.exe
+        shell: pwsh
+        run: |
+          $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+          $sources = Get-ChildItem -Path "windows\src\*.cs" | Sort-Object Name | ForEach-Object { $_.FullName }
+          New-Item -ItemType Directory -Force -Path "dist\LogiSwitch-windows\src" | Out-Null
+          & $csc /nologo /optimize+ /target:winexe /codepage:65001 `
+            /win32icon:"assets\icon.ico" `
+            /r:System.Windows.Forms.dll `
+            /r:System.Drawing.dll `
+            /r:System.Web.Extensions.dll `
+            /out:"dist\LogiSwitch-windows\LogiSwitch.exe" `
+            @sources
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Stage Windows release archive
+        shell: pwsh
+        run: |
+          Copy-Item "windows\src\*.cs" "dist\LogiSwitch-windows\src\"
+          Copy-Item "windows\install.bat", "windows\uninstall.bat", "windows\config.example.json" "dist\LogiSwitch-windows\"
+          Copy-Item "assets\icon.ico" "dist\LogiSwitch-windows\icon.ico"
+          Copy-Item "README.md", "README_ZH.md", "LICENSE" "dist\LogiSwitch-windows\"
+          Compress-Archive -Path "dist\LogiSwitch-windows" -DestinationPath "LogiSwitch-windows.zip" -Force
+          Get-Item "LogiSwitch-windows.zip" | Select-Object Name, Length
+
+      - name: Upload Windows artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-release
+          path: LogiSwitch-windows.zip
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: [build-macos, build-windows]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-files
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS.txt
+        working-directory: release-files
+        run: |
+          sha256sum LogiSwitch-macos-universal.zip LogiSwitch-windows.zip > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        working-directory: release-files
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          cat > NOTES.md << 'EOF'
+          ## LogiSwitch
+
+          Native, zero-dependency, event-driven Logitech HID++ 2.0 (`ChangeHost 0x1814`) switcher for macOS and Windows.
+          - **0.00% idle CPU & zero polling timers** (macOS `IOHIDManager` kernel push + Windows USB Receiver `0x41` hardware IRQ)
+          - **Sub-10ms pre-warmed switching** via global hotkeys or physical Easy-Switch keyboard buttons
+          - **Works completely offline** across separate LANs, VPNs, and VLANs
+
+          ### Downloads
+          - **`LogiSwitch-macos-universal.zip`** — Universal macOS app (`arm64` + `x86_64`, macOS 13.0+) + `install.command`
+          - **`LogiSwitch-windows.zip`** — Prebuilt `LogiSwitch.exe` + full C# 5.0 sources + `install.bat` (Windows 10/11)
+          - **`SHA256SUMS.txt`** — SHA-256 checksums for verification
+
+          ### Quick Install Notes
+          - **macOS**: Unzip and run `bash install.command` (removes quarantine flag, installs to `/Applications/LogiSwitch.app`, sets up `LaunchAgent`). Because the binary is ad-hoc signed rather than Apple-notarized, running `install.command` (or building from source) is recommended over double-clicking directly from Downloads. Grant **Input Monitoring** on first launch and restart once.
+          - **Windows**: Unzip and double-click `install.bat` (compiles cleanly from the included C# 5.0 source using Windows' built-in `csc.exe`, installs to `%LOCALAPPDATA%\LogiSwitch`, enables startup). If running the prebuilt `LogiSwitch.exe` directly triggers Windows SmartScreen (unsigned binary), click **More info -> Run anyway** or use `install.bat`.
+          EOF
+          gh release create "$TAG" \
+            LogiSwitch-macos-universal.zip \
+            LogiSwitch-windows.zip \
+            SHA256SUMS.txt \
+            --title "LogiSwitch $TAG" \
+            --notes-file NOTES.md

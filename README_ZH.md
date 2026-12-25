@@ -1,10 +1,24 @@
-# LogiSwitch
+<p align="center">
+  <img src="assets/icon.png" alt="LogiSwitch Icon" width="96" height="96" />
+</p>
 
-**原生、零依赖、事件驱动的罗技 Easy-Switch 键鼠联动切换工具（支持 macOS 与 Windows）。**
+<h1 align="center">LogiSwitch</h1>
+
+<p align="center">
+  <strong>原生、零依赖、事件驱动的罗技 Easy-Switch 键鼠联动切换工具（支持 macOS 与 Windows）。</strong>
+</p>
+
+<p align="center">
+  <a href="https://github.com/Soloer/logi-switch/actions/workflows/ci.yml"><img src="https://github.com/Soloer/logi-switch/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+  <a href="https://github.com/Soloer/logi-switch/releases/latest"><img src="https://img.shields.io/github/v/release/Soloer/logi-switch?color=38bdf8" alt="Release" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-2dd4bf.svg" alt="MIT License" /></a>
+</p>
+
+<p align="center">
+  <a href="README.md">English</a> | 简体中文
+</p>
 
 无需同一局域网、无需 Wi-Fi、无需 Logi Options+ / Logi Flow——只需**一个全局快捷键**，或直接按键盘上的 **Easy-Switch 实体频道键（`1` / `2` / `3`）**，即可让罗技 MX 键盘和鼠标瞬间联动切换主机。全程 **0.00% 空闲 CPU 占用、零定时器轮询**。
-
-[English](README.md) | 简体中文
 
 ---
 

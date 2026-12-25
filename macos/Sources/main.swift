@@ -85,9 +85,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         worker.start()
         AppLog.write("=== LogiSwitch macOS started (pid=\(ProcessInfo.processInfo.processIdentifier), kernel event-driven, zero timers) ===")
 
-        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        statusItem.button?.title = "⇄"
-        statusItem.button?.toolTip = "LogiSwitch — Event-Driven Logitech HID++ Switcher"
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        if let btn = statusItem.button {
+            btn.image = makeMenuBarIcon()
+            btn.imagePosition = .imageOnly
+            btn.toolTip = "LogiSwitch — Event-Driven Logitech HID++ Switcher"
+        }
 
         let menu = NSMenu()
         menu.delegate = self
@@ -432,6 +435,43 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func onQuit() { NSApplication.shared.terminate(nil) }
+
+    /// Crisp 18x18pt Retina template icon (auto-adapts to macOS Light & Dark menu bar).
+    private func makeMenuBarIcon() -> NSImage {
+        let size = NSSize(width: 18, height: 18)
+        let img = NSImage(size: size, flipped: false) { _ in
+            NSColor.black.setStroke()
+            NSColor.black.setFill()
+
+            // Upper arrow (->)
+            let top = NSBezierPath()
+            top.lineWidth = 1.65
+            top.lineCapStyle = .round
+            top.lineJoinStyle = .round
+            top.move(to: NSPoint(x: 2.5, y: 12.2))
+            top.line(to: NSPoint(x: 15.2, y: 12.2))
+            top.move(to: NSPoint(x: 12.2, y: 15.0))
+            top.line(to: NSPoint(x: 15.2, y: 12.2))
+            top.line(to: NSPoint(x: 12.2, y: 9.4))
+            top.stroke()
+
+            // Lower arrow (<-)
+            let bot = NSBezierPath()
+            bot.lineWidth = 1.65
+            bot.lineCapStyle = .round
+            bot.lineJoinStyle = .round
+            bot.move(to: NSPoint(x: 15.5, y: 5.8))
+            bot.line(to: NSPoint(x: 2.8, y: 5.8))
+            bot.move(to: NSPoint(x: 5.8, y: 8.6))
+            bot.line(to: NSPoint(x: 2.8, y: 5.8))
+            bot.line(to: NSPoint(x: 5.8, y: 3.0))
+            bot.stroke()
+
+            return true
+        }
+        img.isTemplate = true
+        return img
+    }
 }
 
 let app = NSApplication.shared
