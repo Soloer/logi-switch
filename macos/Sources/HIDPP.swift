@@ -183,9 +183,65 @@ private final class HIDChannelBox {
     var rxQueue: [[UInt8]] = []
 }
 
+/// Stable per-IOHIDDevice input report slot.
+/// Prevents use-after-free crashes when the same IOHIDDevice is opened/probed multiple times
+/// (e.g. Refresh Device Cache or reprobe), since IOKit stores callbacks in a CFSet keyed by context.
+private final class DeviceReportSlot {
+    let buffer: UnsafeMutablePointer<UInt8>
+    let bufferLen: Int
+    var ctxPtr: UnsafeMutableRawPointer?
+    var activeBox: HIDChannelBox?
+
+    init(bufferLen: Int) {
+        self.bufferLen = bufferLen
+        let buf = UnsafeMutablePointer<UInt8>.allocate(capacity: bufferLen)
+        buf.initialize(repeating: 0, count: bufferLen)
+        self.buffer = buf
+        self.ctxPtr = Unmanaged.passRetained(self).toOpaque()
+    }
+
+    func retire() {
+        activeBox = nil
+        if let ptr = ctxPtr {
+            ctxPtr = nil
+            Unmanaged<DeviceReportSlot>.fromOpaque(ptr).release()
+        }
+    }
+
+    deinit {
+        buffer.deallocate()
+    }
+}
+
+enum HIDCallbackRegistry {
+    private static var slots: [ObjectIdentifier: DeviceReportSlot] = [:]
+
+    fileprivate static func slot(for device: IOHIDDevice, minBufferLen: Int) -> DeviceReportSlot {
+        let key = ObjectIdentifier(device)
+        if let existing = slots[key] {
+            return existing
+        }
+        let created = DeviceReportSlot(bufferLen: minBufferLen)
+        slots[key] = created
+        return created
+    }
+
+    /// Call on the HIDWorker thread after a device disconnects to release its callback slot.
+    static func retire(_ device: IOHIDDevice) {
+        let key = ObjectIdentifier(device)
+        if let slot = slots.removeValue(forKey: key) {
+            if let ptr = slot.ctxPtr {
+                IOHIDDeviceRegisterInputReportCallback(device, slot.buffer, slot.bufferLen, nil, ptr)
+            }
+            slot.retire()
+        }
+    }
+}
+
 private let inputReportCallback: IOHIDReportCallback = { context, result, _, _, reportID, report, reportLength in
     guard result == kIOReturnSuccess, reportLength > 0, let ctx = context else { return }
-    let box = Unmanaged<HIDChannelBox>.fromOpaque(ctx).takeUnretainedValue()
+    let slot = Unmanaged<DeviceReportSlot>.fromOpaque(ctx).takeUnretainedValue()
+    guard let box = slot.activeBox else { return }
     var bytes = Array(UnsafeBufferPointer(start: report, count: reportLength))
     let rid = UInt8(reportID & 0xFF)
     if rid != 0 && (bytes.isEmpty || bytes[0] != rid) {
@@ -200,8 +256,7 @@ private final class MacHIDChannel {
     let info: HIDInterfaceInfo
     private let device: IOHIDDevice
     private let box = HIDChannelBox()
-    private let inBuffer: UnsafeMutablePointer<UInt8>?
-    private let inBufferLen: Int
+    private let slot: DeviceReportSlot?
     private let runLoop: CFRunLoop?
     private let runLoopMode: CFRunLoopMode?
     private var isOpen = false
@@ -228,23 +283,22 @@ private final class MacHIDChannel {
         self.isOpen = true
 
         if writeOnly {
-            self.inBuffer = nil
-            self.inBufferLen = 0
+            self.slot = nil
             self.runLoop = nil
             self.runLoopMode = nil
         } else {
             let len = max(64, info.maxInputReportSize, 20)
-            let buf = UnsafeMutablePointer<UInt8>.allocate(capacity: len)
-            buf.initialize(repeating: 0, count: len)
+            let devSlot = HIDCallbackRegistry.slot(for: device, minBufferLen: len)
+            devSlot.activeBox = box
             let rl = CFRunLoopGetCurrent()!
             let mode = CFRunLoopMode("LogiSwitchHID_\(UUID().uuidString)" as CFString)
-            self.inBuffer = buf
-            self.inBufferLen = len
+            self.slot = devSlot
             self.runLoop = rl
             self.runLoopMode = mode
 
-            let ctxPtr = Unmanaged.passUnretained(box).toOpaque()
-            IOHIDDeviceRegisterInputReportCallback(device, buf, len, inputReportCallback, ctxPtr)
+            if let ctxPtr = devSlot.ctxPtr {
+                IOHIDDeviceRegisterInputReportCallback(device, devSlot.buffer, devSlot.bufferLen, inputReportCallback, ctxPtr)
+            }
             IOHIDDeviceScheduleWithRunLoop(device, rl, mode.rawValue)
         }
     }
@@ -294,11 +348,14 @@ private final class MacHIDChannel {
     func close() {
         guard isOpen else { return }
         isOpen = false
-        if let buf = inBuffer, let rl = runLoop, let mode = runLoopMode {
-            IOHIDDeviceRegisterInputReportCallback(device, buf, 0, nil, nil)
+        if let devSlot = slot, let rl = runLoop, let mode = runLoopMode {
+            devSlot.activeBox = nil
             IOHIDDeviceUnscheduleFromRunLoop(device, rl, mode.rawValue)
+            if let ctxPtr = devSlot.ctxPtr {
+                // Must pass the exact original context pointer to remove the entry from IOKit's CFSet.
+                IOHIDDeviceRegisterInputReportCallback(device, devSlot.buffer, devSlot.bufferLen, nil, ctxPtr)
+            }
             IOHIDDeviceClose(device, IOOptionBits(kIOHIDOptionsTypeNone))
-            buf.deallocate()
         } else {
             IOHIDDeviceClose(device, IOOptionBits(kIOHIDOptionsTypeNone))
         }
@@ -555,7 +612,7 @@ final class KernelHIDWatcher {
     private let manager: IOHIDManager
     private let onArrive: (IOHIDDevice, HIDInterfaceInfo) -> Void
     private let onRemove: (IOHIDDevice, HIDInterfaceInfo) -> Void
-    private var activeMap: [ObjectIdentifier: HIDInterfaceInfo] = [:]
+    private var activeDevices: [ObjectIdentifier: (IOHIDDevice, HIDInterfaceInfo)] = [:]
 
     init(
         onArrive: @escaping (IOHIDDevice, HIDInterfaceInfo) -> Void,
@@ -574,14 +631,16 @@ final class KernelHIDWatcher {
             guard let ctx = context else { return }
             let watcher = Unmanaged<KernelHIDWatcher>.fromOpaque(ctx).takeUnretainedValue()
             guard let info = extractLogitechInfo(device) else { return }
-            watcher.activeMap[ObjectIdentifier(device)] = info
+            watcher.activeDevices[ObjectIdentifier(device)] = (device, info)
             watcher.onArrive(device, info)
         }
         let removeCB: IOHIDDeviceCallback = { context, _, _, device in
             guard let ctx = context else { return }
             let watcher = Unmanaged<KernelHIDWatcher>.fromOpaque(ctx).takeUnretainedValue()
             let key = ObjectIdentifier(device)
-            if let info = watcher.activeMap.removeValue(forKey: key) ?? extractLogitechInfo(device) {
+            if let removed = watcher.activeDevices.removeValue(forKey: key) {
+                watcher.onRemove(device, removed.1)
+            } else if let info = extractLogitechInfo(device) {
                 watcher.onRemove(device, info)
             }
         }
@@ -590,20 +649,16 @@ final class KernelHIDWatcher {
         IOHIDManagerScheduleWithRunLoop(manager, CFRunLoopGetMain(), CFRunLoopMode.defaultMode.rawValue)
     }
 
+    func isAttached(_ device: IOHIDDevice) -> Bool {
+        activeDevices[ObjectIdentifier(device)] != nil
+    }
+
     var liveInterfaces: [HIDInterfaceInfo] {
-        Array(activeMap.values)
+        activeDevices.values.map { $0.1 }
     }
 
     var livePairs: [(IOHIDDevice, HIDInterfaceInfo)] {
-        guard let cfSet = IOHIDManagerCopyDevices(manager) else { return [] }
-        let devices = (cfSet as NSSet).allObjects.compactMap { $0 as! IOHIDDevice? }
-        var pairs: [(IOHIDDevice, HIDInterfaceInfo)] = []
-        for d in devices {
-            if let info = extractLogitechInfo(d) {
-                pairs.append((d, info))
-            }
-        }
-        return pairs
+        Array(activeDevices.values)
     }
 
     deinit {

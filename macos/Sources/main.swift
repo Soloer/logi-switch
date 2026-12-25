@@ -141,19 +141,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func handleDeviceArrived(devRef: IOHIDDevice, info: HIDInterfaceInfo) {
         AppLog.write("Kernel event [arrived]: \(info.productName) (\(info.interfaceKind))")
         guard permissionGranted else { return }
+        scheduleArrivalProbe(devRef: devRef, info: info, attempt: 0)
+    }
 
+    /// Bounded arrival-handshake retries (0.15s -> 0.65s -> 1.5s) in case BLE GATT descriptors
+    /// are still settling on reconnect. Purely event-triggered, zero background polling.
+    private func scheduleArrivalProbe(devRef: IOHIDDevice, info: HIDInterfaceInfo, attempt: Int) {
+        let delays: [TimeInterval] = [0.15, 0.65, 1.50]
+        guard attempt < delays.count else { return }
         let key = ObjectIdentifier(devRef)
-        // Slight delay (120ms) on BLE arrival lets BTLEServer finish GATT HID++ descriptor init.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + delays[attempt]) { [weak self] in
             guard let self = self else { return }
+            guard self.hidWatcher.isAttached(devRef) else { return }
+            if attempt > 0, let existing = self.cachedByRef[key], !existing.isEmpty { return }
             self.worker.async {
                 let (devs, warns) = probeSingleHIDDevice(devRef, info: info)
                 DispatchQueue.main.async {
+                    guard self.hidWatcher.isAttached(devRef) else { return }
                     if !devs.isEmpty {
                         self.cachedByRef[key] = devs
                         self.lastStatusLine = "Ready (\(self.allCachedDevices.count) cached)"
                     } else if let w = warns.first {
                         self.lastStatusLine = w
+                    } else if attempt + 1 < delays.count {
+                        AppLog.write("Arrival probe retry #\(attempt + 1) scheduled for \(info.productName)")
+                        self.scheduleArrivalProbe(devRef: devRef, info: info, attempt: attempt + 1)
                     }
                 }
             }
@@ -163,6 +175,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func handleDeviceRemoved(devRef: IOHIDDevice, info: HIDInterfaceInfo) {
         let key = ObjectIdentifier(devRef)
         cachedByRef.removeValue(forKey: key)
+        worker.async {
+            HIDCallbackRegistry.retire(devRef)
+        }
         AppLog.write("Kernel event [removed]: \(info.productName) (\(info.interfaceKind))")
 
         guard config.followKeyboard.enabled, permissionGranted, !isSleeping else { return }
@@ -277,7 +292,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 allWarnings.append(contentsOf: warns)
             }
             DispatchQueue.main.async {
-                self.cachedByRef = newMap
+                var filtered: [ObjectIdentifier: [LogitechDevice]] = [:]
+                for (k, devs) in newMap {
+                    if let first = devs.first, self.hidWatcher.isAttached(first.deviceRef) {
+                        filtered[k] = devs
+                    }
+                }
+                self.cachedByRef = filtered
                 let count = self.allCachedDevices.count
                 if count > 0 {
                     self.lastStatusLine = "Ready (\(count) cached)"
