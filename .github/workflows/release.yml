@@ -116,6 +116,7 @@ jobs:
           - **Windows**: Unzip and double-click `install.bat` (compiles cleanly from the included C# 5.0 source using Windows' built-in `csc.exe`, installs to `%LOCALAPPDATA%\LogiSwitch`, enables startup). If running the prebuilt `LogiSwitch.exe` directly triggers Windows SmartScreen (unsigned binary), click **More info -> Run anyway** or use `install.bat`.
           EOF
           gh release create "$TAG" \
+            --repo "${GITHUB_REPOSITORY}" \
             LogiSwitch-macos-universal.zip \
             LogiSwitch-windows.zip \
             SHA256SUMS.txt \
