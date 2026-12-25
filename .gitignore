@@ -1,0 +1,18 @@
+# OS metadata
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Compiled binaries & app bundles
+*.app/
+*.dSYM/
+*.exe
+*.pdb
+*.zip
+build/
+dist/
+.build/
+
+# Local runtime config & logs (keep *.example.json tracked)
+config.json
+*.log

@@ -1,0 +1,20 @@
+{
+  "hotkeys": {
+    "ctrl+alt+grave": {
+      "mouse": 2,
+      "keyboard": 2
+    },
+    "ctrl+alt+2": {
+      "mouse": 2,
+      "keyboard": 2
+    }
+  },
+  "follow_keyboard": {
+    "enabled": true,
+    "target": {
+      "mouse": 2
+    },
+    "confirm_ms": 250
+  },
+  "cooldown_ms": 900
+}
